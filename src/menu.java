@@ -5,14 +5,14 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 
 public class menu extends JFrame {
-	public BufferedImage bg;
+	public BufferedImage backgroundImage;
 
 	menu() {
 		try {
-			bg = ImageIO.read(new File("src/phon.png"));
-		} catch (Exception e) {
+			backgroundImage = ImageIO.read(new File("src/phon.png"));
+		} catch (Exception exception) {
 			System.out.println("Нет картинки phon.png");
-			throw new RuntimeException(e);
+			throw new RuntimeException(exception);
 		}
 
 		setSize(800, 600);
@@ -21,41 +21,41 @@ public class menu extends JFrame {
 		setResizable(false);
 		setLocationRelativeTo(null);
 
-		JPanel p = new JPanel() {
+		JPanel mainPanel = new JPanel() {
 			@Override
-			protected void paintComponent(Graphics g) {
-				super.paintComponent(g);
-				if (bg != null) {
-					g.drawImage(bg, 0, 0, getWidth(), getHeight(), this);
+			protected void paintComponent(Graphics graphics) {
+				super.paintComponent(graphics);
+				if (backgroundImage != null) {
+					graphics.drawImage(backgroundImage, 0, 0, getWidth(), getHeight(), this);
 				}
 			}
 		};
 
-		p.setLayout(null);
-		setContentPane(p);
+		mainPanel.setLayout(null);
+		setContentPane(mainPanel);
 
-		NeonButton b1 = new NeonButton("ИГРАТЬ", new Color(255, 42, 42));
-		b1.setBounds(250, 100, 300, 80);
-		b1.addActionListener(e -> {
+		NeonButton playButton = new NeonButton("ИГРАТЬ", new Color(255, 42, 42));
+		playButton.setBounds(250, 100, 300, 80);
+		playButton.addActionListener(event -> {
 			dispose();
 			new LevelSelect();
 		});
-		p.add(b1);
+		mainPanel.add(playButton);
 
-		NeonButton b2 = new NeonButton("НАСТРОЙКИ", new Color(42, 255, 255));
-		b2.setBounds(250, 250, 300, 80);
-		b2.addActionListener(e -> {
-			JFrame f = new JFrame("Настройки");
-			f.setSize(300, 200);
-			f.setLocationRelativeTo(null);
-			f.setVisible(true);
+		NeonButton settingsButton = new NeonButton("НАСТРОЙКИ", new Color(42, 255, 255));
+		settingsButton.setBounds(250, 250, 300, 80);
+		settingsButton.addActionListener(event -> {
+			JFrame settingsFrame = new JFrame("Настройки");
+			settingsFrame.setSize(300, 200);
+			settingsFrame.setLocationRelativeTo(null);
+			settingsFrame.setVisible(true);
 		});
-		p.add(b2);
+		mainPanel.add(settingsButton);
 
-		NeonButton b3 = new NeonButton("ВЫХОД", new Color(42, 255, 42));
-		b3.setBounds(250, 400, 300, 80);
-		b3.addActionListener(e -> System.exit(0));
-		p.add(b3);
+		NeonButton exitButton = new NeonButton("ВЫХОД", new Color(42, 255, 42));
+		exitButton.setBounds(250, 400, 300, 80);
+		exitButton.addActionListener(event -> System.exit(0));
+		mainPanel.add(exitButton);
 
 		setVisible(true);
 	}

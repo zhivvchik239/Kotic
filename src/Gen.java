@@ -1,176 +1,330 @@
-import java.awt.Rectangle;
 import java.awt.geom.Line2D;
 import java.util.ArrayList;
 import java.util.Random;
 
 public class Gen {
-	public static void gen(int lvl, Game g) {
-		Random r = new Random();
-		boolean ok = false;
-		int tr = 0;
+	public static void gen(int level, Game game) {
+		Random random = new Random();
+		game.objects.clear();
+		game.mirrors.clear();
 
-		while (!ok && tr < 3000) {
-			tr++;
-			g.objs.clear();
-			g.mirs.clear();
+		if (level == 1) {
+			generateStandard(game, random, level);
+		} else if (level == 2) {
+			generateSplitterMixer(game, random);
+		} else {
+			generateStandard(game, random, level);
+		}
+	}
 
-			g.sx = 60 + r.nextInt(100);
-			g.sy = 400 + r.nextInt(150);
-			g.recX = 600 + r.nextInt(100);
-			g.recY = 50 + r.nextInt(150);
+	private static void generateSplitterMixer(Game game, Random random) {
+		boolean isValid = false;
+		int attempts = 0;
 
-			double tx = g.recX + 30;
-			double ty = g.recY + 30;
+		while (!isValid && attempts < 300) {
+			attempts++;
+			game.objects.clear();
+			game.mirrors.clear();
 
-			int b = 3 + r.nextInt(2);
-			ArrayList<double[]> p = new ArrayList<>();
-			p.add(new double[] { g.sx, g.sy });
+			double startX = 100;
+			double startY = 200 + random.nextInt(200);
 
-			double st = (tx - g.sx) / (b + 1);
+			double m1x = 220 + random.nextInt(60);
+			double m1y = 150 + random.nextInt(250);
 
-			for (int i = 1; i <= b; i++) {
-				double px = g.sx + st * i + (r.nextDouble() - 0.5) * 30;
-				if (i > 1 && px <= p.get(i - 1)[0] + 80)
-					px = p.get(i - 1)[0] + 80;
-				if (i == b && px > tx - 80)
-					px = tx - 80;
+			double splX = 360 + random.nextInt(60);
+			double splY = 150 + random.nextInt(250);
 
-				double py;
-				if (i == 1)
-					py = g.sy;
-				else
-					py = (i % 2 == 0) ? (100 + r.nextInt(150)) : (400 + r.nextInt(150));
+			double mixX = 500 + random.nextInt(60);
+			double mixY = 150 + random.nextInt(250);
 
-				p.add(new double[] { px, py });
-			}
-			p.add(new double[] { tx, ty });
+			double m2x = 640 + random.nextInt(40);
+			double m2y = 150 + random.nextInt(250);
 
-			ArrayList<Double> angs = new ArrayList<>();
-			for (int i = 0; i < b; i++) {
-				double[] pr = p.get(i);
-				double[] cu = p.get(i + 1);
-				double[] nx = p.get(i + 2);
-				double in = Math.atan2(cu[1] - pr[1], cu[0] - pr[0]);
-				double out = Math.atan2(nx[1] - cu[1], nx[0] - cu[0]);
-				angs.add((in + out) / 2.0);
-			}
+			double recX = 710;
+			double recY = 100 + random.nextInt(350);
 
-			int mf = b - 2;
-			int fc = r.nextInt(mf + 1);
-			ArrayList<Integer> fi = new ArrayList<>();
+			double[][] points = { { startX, startY }, { m1x, m1y }, { splX, splY }, { mixX, mixY }, { m2x, m2y },
+					{ recX, recY } };
+			boolean overlap = false;
 
-			while (fi.size() < fc) {
-				int idx = r.nextInt(b);
-				if (!fi.contains(idx))
-					fi.add(idx);
-			}
-
-			for (int i = 0; i < b; i++) {
-				boolean isF = fi.contains(i);
-				Game.Mir m = g.new Mir(p.get(i + 1)[0], p.get(i + 1)[1], 100, angs.get(i), isF);
-				m.solA = angs.get(i);
-				g.mirs.add(m);
-				g.objs.add(m);
-			}
-
-			g.calc();
-			if (!g.hitRec)
-				continue;
-
-			for (Game.Mir m : g.mirs) {
-				if (!m.isF) {
-					m.ang += (r.nextDouble() - 0.5) * (Math.PI / 1.5);
-					m.updateCoords();
-				}
-			}
-
-			g.calc();
-			if (g.hitRec)
-				continue;
-
-			boolean easy = false;
-			for (Game.Mir m : g.mirs) {
-				if (m.isF)
-					continue;
-				double oa = m.ang;
-				for (int a = 0; a < 360; a++) {
-					m.ang = Math.toRadians(a);
-					m.updateCoords();
-					g.calc();
-					if (g.hitRec) {
-						easy = true;
+			for (int i = 0; i < points.length; i++) {
+				for (int j = i + 1; j < points.length; j++) {
+					if (Math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]) < 130) {
+						overlap = true;
 						break;
 					}
 				}
-				m.ang = oa;
-				m.updateCoords();
-				if (easy)
+				if (overlap)
 					break;
 			}
-			if (easy)
+			if (overlap)
 				continue;
 
-			int rw = 1 + r.nextInt(1 + lvl);
-			int wp = 0, wa = 0;
-			while (wp < rw && wa < 100) {
-				wa++;
-				int ww = 30 + r.nextInt(30);
-				int wh = 30 + r.nextInt(30);
-				int wx = 150 + r.nextInt(450);
-				int wy = 50 + r.nextInt(450);
+			game.sourceX = (int) startX;
+			game.sourceY = (int) startY;
+			game.recX = (int) recX;
+			game.recY = (int) recY;
 
-				if (free(g, wx, wy, ww, wh, p)) {
-					g.addWall(wx, wy, ww, wh);
-					wp++;
+			double inAngle1 = Math.atan2(m1y - startY, m1x - startX);
+			double outAngle1 = Math.atan2(splY - m1y, splX - m1x);
+			double m1Angle = (inAngle1 + outAngle1) / 2.0;
+
+			double inAngle2 = Math.atan2(m2y - mixY, m2x - mixX);
+			double outAngle2 = Math.atan2(recY - m2y, recX - m2x);
+			double m2Angle = (inAngle2 + outAngle2) / 2.0;
+
+			double splIn = Math.atan2(splY - m1y, splX - m1x);
+			double splOut = Math.atan2(mixY - splY, mixX - splX);
+			double splAngle = (splIn + splOut) / 2.0;
+
+			Game.Mirror m1 = game.new Mirror(m1x, m1y, 100, m1Angle, false);
+			m1.solutionAngle = m1Angle;
+			m1.angle += (random.nextDouble() - 0.5) * Math.PI;
+			m1.updateCoords();
+			game.mirrors.add(m1);
+			game.objects.add(m1);
+
+			Game.Splitter spl = game.new Splitter(splX, splY, 100, splAngle);
+			spl.angle += (random.nextDouble() - 0.5) * Math.PI;
+			spl.updateCoords();
+			game.objects.add(spl);
+
+			game.objects.add(game.new Mixer(mixX, mixY));
+
+			Game.Mirror m2 = game.new Mirror(m2x, m2y, 100, m2Angle, false);
+			m2.solutionAngle = m2Angle;
+			m2.angle += (random.nextDouble() - 0.5) * Math.PI;
+			m2.updateCoords();
+			game.mirrors.add(m2);
+			game.objects.add(m2);
+
+			int decoyCount = 2 + random.nextInt(3);
+			int decoysPlaced = 0, decoyAttempts = 0;
+
+			while (decoysPlaced < decoyCount && decoyAttempts < 100) {
+				decoyAttempts++;
+				double dx = 120 + random.nextInt(560);
+				double dy = 100 + random.nextInt(400);
+				boolean isOk = true;
+
+				for (Game.Obj o : game.objects) {
+					if (Math.hypot(o.x - dx, o.y - dy) < 130) {
+						isOk = false;
+						break;
+					}
+				}
+				if (Math.hypot(game.sourceX - dx, game.sourceY - dy) < 130)
+					isOk = false;
+				if (Math.hypot(game.recX - dx, game.recY - dy) < 130)
+					isOk = false;
+
+				if (isOk) {
+					game.addMirror(dx, dy, 100, random.nextDouble() * Math.PI, false);
+					decoysPlaced++;
 				}
 			}
 
-			int d = 1 + r.nextInt(lvl + 1);
-			int pl = 0, da = 0;
-			while (pl < d && da < 100) {
-				da++;
-				double mx = 120 + r.nextInt(550);
-				double my = 50 + r.nextInt(450);
-
-				if (free(g, (int) mx - 40, (int) my - 40, 80, 80, p)) {
-					g.addMirror(mx, my, 100, r.nextDouble() * Math.PI, false);
-					pl++;
+			for (Game.Mirror m : game.mirrors) {
+				if (!m.fixed) {
+					m.angle = m.solutionAngle;
+					m.updateCoords();
 				}
 			}
-			ok = true;
-		}
+			spl.angle = spl.solutionAngle;
+			spl.updateCoords();
 
-		if (!ok) {
-			g.addMirror(300, 500, 100, -Math.PI / 4, false);
-			g.addMirror(500, 300, 100, Math.PI / 4, false);
+			boolean canSolve = false;
+			spl.choice = 0;
+			game.calc();
+			if (game.hitReceiver)
+				canSolve = true;
+
+			spl.choice = 1;
+			game.calc();
+			if (game.hitReceiver)
+				canSolve = true;
+
+			if (canSolve) {
+				isValid = true;
+				for (Game.Mirror m : game.mirrors) {
+					if (!m.fixed) {
+						m.angle += (random.nextDouble() - 0.5) * Math.PI;
+						m.updateCoords();
+					}
+				}
+				spl.angle += (random.nextDouble() - 0.5) * Math.PI;
+				spl.updateCoords();
+				spl.choice = 1;
+			}
 		}
-		g.calc();
+		game.calc();
 	}
 
-	private static boolean free(Game g, int x, int y, int w, int h, ArrayList<double[]> p) {
-		Rectangle rect = new Rectangle(x - 15, y - 15, w + 30, h + 30);
+	private static void generateStandard(Game game, Random random, int level) {
+		boolean isSolvable = false;
+		int attempts = 0;
 
-		if (rect.intersects(g.sx - 40, g.sy - 40, 80, 80))
-			return false;
-		if (rect.intersects(g.recX - 40, g.recY - 40, 80, 80))
-			return false;
+		while (!isSolvable && attempts < 300) {
+			attempts++;
+			game.objects.clear();
+			game.mirrors.clear();
 
-		for (Game.Obj o : g.objs) {
-			if (o instanceof Game.W) {
-				Game.W wl = (Game.W) o;
-				if (rect.intersects(wl.x - 10, wl.y - 10, wl.w + 20, wl.h + 20))
-					return false;
-			} else if (o instanceof Game.Mir) {
-				if (rect.intersects(o.x - 60, o.y - 60, 120, 120))
-					return false;
+			game.sourceX = 100;
+			game.sourceY = 400 + random.nextInt(100);
+
+			game.recX = 650 + random.nextInt(50);
+			game.recY = 100 + random.nextInt(100);
+
+			double targetX = game.recX + 30, targetY = game.recY + 30;
+
+			int bounceCount = 3 + random.nextInt(2);
+			ArrayList<double[]> pathPoints = new ArrayList<>();
+			pathPoints.add(new double[] { game.sourceX, game.sourceY });
+
+			double stepX = (targetX - game.sourceX) / (bounceCount + 1);
+
+			for (int i = 1; i <= bounceCount; i++) {
+				double px = game.sourceX + stepX * i + (random.nextDouble() - 0.5) * 30;
+				if (i > 1 && px <= pathPoints.get(i - 1)[0] + 80)
+					px = pathPoints.get(i - 1)[0] + 80;
+				if (i == bounceCount && px > targetX - 80)
+					px = targetX - 80;
+				if (px < 150)
+					px = 150;
+				if (px > 650)
+					px = 650;
+
+				double py = (i == 1) ? game.sourceY
+						: ((i % 2 == 0) ? (150 + random.nextInt(100)) : (350 + random.nextInt(100)));
+				if (py < 100)
+					py = 100;
+				if (py > 500)
+					py = 500;
+
+				pathPoints.add(new double[] { px, py });
+			}
+			pathPoints.add(new double[] { targetX, targetY });
+
+			ArrayList<Double> angles = new ArrayList<>();
+			for (int i = 0; i < bounceCount; i++) {
+				double[] prev = pathPoints.get(i), curr = pathPoints.get(i + 1), next = pathPoints.get(i + 2);
+				double inAngle = Math.atan2(curr[1] - prev[1], curr[0] - prev[0]);
+				double outAngle = Math.atan2(next[1] - curr[1], next[0] - curr[0]);
+				angles.add((inAngle + outAngle) / 2.0);
+			}
+
+			int fixedIdx = 1 + random.nextInt(bounceCount - 1);
+			for (int i = 0; i < bounceCount; i++) {
+				boolean isFixed = (i == fixedIdx);
+				Game.Mirror m = game.new Mirror(pathPoints.get(i + 1)[0], pathPoints.get(i + 1)[1], 100, angles.get(i),
+						isFixed);
+				m.solutionAngle = angles.get(i);
+				game.mirrors.add(m);
+				game.objects.add(m);
+			}
+
+			for (Game.Mirror m : game.mirrors) {
+				if (!m.fixed) {
+					m.angle += (random.nextDouble() - 0.5) * (Math.PI / 1.5);
+					m.updateCoords();
+				}
+			}
+
+			int wallCount = 1 + random.nextInt(1 + level);
+			int wallsPlaced = 0, wallAttempts = 0;
+
+			while (wallsPlaced < wallCount && wallAttempts < 100) {
+				wallAttempts++;
+				int wallW = 40 + random.nextInt(20);
+				int wallH = 40 + random.nextInt(20);
+				int wallX = 150 + random.nextInt(400);
+				int wallY = 100 + random.nextInt(350);
+
+				if (wallX < 80 || wallX + wallW > 720 || wallY < 80 || wallY + wallH > 520)
+					continue;
+
+				boolean intersectsPath = false;
+				for (int j = 0; j < pathPoints.size() - 1; j++) {
+					Line2D.Double seg = new Line2D.Double(pathPoints.get(j)[0], pathPoints.get(j)[1],
+							pathPoints.get(j + 1)[0], pathPoints.get(j + 1)[1]);
+					if (seg.intersects(wallX - 20, wallY - 20, wallW + 40, wallH + 40)) {
+						intersectsPath = true;
+						break;
+					}
+				}
+				if (intersectsPath)
+					continue;
+
+				boolean isOk = true;
+				for (Game.Obj o : game.objects) {
+					if (Math.hypot(o.x - (wallX + wallW / 2.0), o.y - (wallY + wallH / 2.0)) < 100) {
+						isOk = false;
+						break;
+					}
+				}
+
+				if (isOk) {
+					game.addWall(wallX, wallY, wallW, wallH);
+					wallsPlaced++;
+				}
+			}
+
+			int decoyCount = 1 + random.nextInt(level);
+			int decoysPlaced = 0, decoyAttempts = 0;
+
+			while (decoysPlaced < decoyCount && decoyAttempts < 100) {
+				decoyAttempts++;
+				int mirrorX = 150 + random.nextInt(500);
+				int mirrorY = 80 + random.nextInt(440);
+
+				if (mirrorX < 80 || mirrorX > 720 || mirrorY < 80 || mirrorY > 520)
+					continue;
+
+				boolean intersectsPath = false;
+				for (int j = 0; j < pathPoints.size() - 1; j++) {
+					Line2D.Double seg = new Line2D.Double(pathPoints.get(j)[0], pathPoints.get(j)[1],
+							pathPoints.get(j + 1)[0], pathPoints.get(j + 1)[1]);
+					if (seg.ptSegDist(mirrorX, mirrorY) < 100) {
+						intersectsPath = true;
+						break;
+					}
+				}
+				if (intersectsPath)
+					continue;
+
+				boolean isOk = true;
+				for (Game.Obj o : game.objects) {
+					if (Math.hypot(o.x - mirrorX, o.y - mirrorY) < 120) {
+						isOk = false;
+						break;
+					}
+				}
+
+				if (isOk) {
+					game.addMirror(mirrorX, mirrorY, 100, random.nextDouble() * Math.PI, false);
+					decoysPlaced++;
+				}
+			}
+
+			for (Game.Mirror m : game.mirrors) {
+				if (!m.fixed) {
+					m.angle = m.solutionAngle;
+					m.updateCoords();
+				}
+			}
+			game.calc();
+
+			if (game.hitReceiver) {
+				isSolvable = true;
+				for (Game.Mirror m : game.mirrors) {
+					if (!m.fixed) {
+						m.angle += (random.nextDouble() - 0.5) * (Math.PI / 1.5);
+						m.updateCoords();
+					}
+				}
 			}
 		}
-
-		for (int j = 0; j < p.size() - 1; j++) {
-			Line2D.Double seg = new Line2D.Double(p.get(j)[0], p.get(j)[1], p.get(j + 1)[0], p.get(j + 1)[1]);
-			if (seg.intersects(rect))
-				return false;
-		}
-		return true;
+		game.calc();
 	}
 }

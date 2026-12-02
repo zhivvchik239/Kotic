@@ -45,10 +45,24 @@ public class LevelSelect extends JFrame implements ActionListener {
 
 				for (int i = 0; i < x.length; i++) {
 					int r = 25;
-					boolean open = i < GameProgress.maxLvl;
+					boolean isCurrent = (i == GameProgress.maxLvl - 1);
+					boolean isCompleted = (i < GameProgress.maxLvl - 1);
 
-					if (open) {
-						int a = (int) (30 + Math.sin(t + i * 0.5) * 30);
+					if (isCompleted) {
+// Пройденные уровни мигают зеленым
+						int a = (int) (30 + Math.sin(t + i) * 30);
+						g2.setColor(new Color(42, 255, 42, Math.max(10, a)));
+						g2.fillOval(x[i] - r - 15, y[i] - r - 15, (r + 15) * 2, (r + 15) * 2);
+
+						g2.setColor(Color.GREEN);
+						g2.fillOval(x[i] - r, y[i] - r, r * 2, r * 2);
+
+						g2.setColor(Color.BLACK);
+						g2.setFont(new Font("Arial", Font.BOLD, 16));
+						g2.drawString(String.valueOf(i + 1), x[i] - 5, y[i] + 5);
+					} else if (isCurrent) {
+// Текущий уровень мигает голубым
+						int a = (int) (30 + Math.sin(t + i) * 30);
 						g2.setColor(new Color(42, 255, 255, Math.max(10, a)));
 						g2.fillOval(x[i] - r - 15, y[i] - r - 15, (r + 15) * 2, (r + 15) * 2);
 
@@ -62,6 +76,7 @@ public class LevelSelect extends JFrame implements ActionListener {
 						g2.setFont(new Font("Arial", Font.BOLD, 16));
 						g2.drawString(String.valueOf(i + 1), x[i] - 5, y[i] + 5);
 					} else {
+// Закрытые уровни
 						g2.setColor(new Color(40, 40, 50));
 						g2.fillOval(x[i] - r, y[i] - r, r * 2, r * 2);
 						g2.setColor(Color.GRAY);
@@ -70,7 +85,7 @@ public class LevelSelect extends JFrame implements ActionListener {
 						g2.drawArc(x[i] - 7, y[i] - 15, 14, 15, 0, 180);
 					}
 
-					g2.setColor(open ? Color.WHITE : Color.GRAY);
+					g2.setColor(isCurrent ? Color.WHITE : Color.GRAY);
 					g2.setFont(new Font("Arial", Font.BOLD, 12));
 					g2.drawString(n[i], x[i] - 40, y[i] + 45);
 				}
@@ -82,7 +97,9 @@ public class LevelSelect extends JFrame implements ActionListener {
 			public void mousePressed(MouseEvent e) {
 				for (int i = 0; i < x.length; i++) {
 					if (Math.hypot(e.getX() - x[i], e.getY() - y[i]) < 30) {
-						if (i < GameProgress.maxLvl) {
+// ЗАПРЕЩАЕМ ЗАХОДИТЬ В ПРОЙДЕННЫЕ И ЗАКРЫТЫЕ УРОВНИ
+						if (i == GameProgress.maxLvl - 1) {
+							Sound.play("click");
 							dispose();
 							tm.stop();
 							JFrame f = new JFrame("Уровень " + (i + 1));
