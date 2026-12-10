@@ -2,54 +2,50 @@ import javax.swing.*;
 import java.awt.*;
 
 public class NeonButton extends JButton {
-	private Color buttonColor;
+	private Color bc;
 
-	public NeonButton(String text, Color buttonColor) {
-		super(text);
-		this.buttonColor = buttonColor;
+	public NeonButton(String s, Color bc) {
+		super(s);
+		this.bc = bc;
 		setContentAreaFilled(false);
 		setFocusPainted(false);
 		setBorderPainted(false);
 		setFont(new Font("Arial", Font.BOLD, 28));
 		setForeground(Color.WHITE);
 		setCursor(new Cursor(Cursor.HAND_CURSOR));
-
-		addActionListener(event -> Sound.play("click"));
+		addActionListener(e -> Sound.play("click"));
 	}
 
 	@Override
-	protected void paintComponent(Graphics graphics) {
-		Graphics2D graphics2D = (Graphics2D) graphics.create();
-		graphics2D.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+	protected void paintComponent(Graphics g) {
+		Graphics2D g2 = (Graphics2D) g.create();
+		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
-		int width = getWidth();
-		int height = getHeight();
-		int cornerRadius = 30;
+		int w = getWidth(), h = getHeight(), cr = 30;
 
-		graphics2D.setColor(new Color(10, 10, 20, 200));
-		graphics2D.fillRoundRect(0, 0, width - 1, height - 1, cornerRadius, cornerRadius);
+		g2.setColor(new Color(10, 10, 20, 200));
+		g2.fillRoundRect(0, 0, w - 1, h - 1, cr, cr);
 
-		for (int layer = 0; layer < 10; layer++) {
-			graphics2D.setColor(new Color(buttonColor.getRed(), buttonColor.getGreen(), buttonColor.getBlue(), 15));
-			graphics2D.setStroke(new BasicStroke(10 - layer));
-			graphics2D.drawRoundRect(layer / 2, layer / 2, width - 1 - layer, height - 1 - layer, cornerRadius,
-					cornerRadius);
+		for (int i = 0; i < 10; i++) {
+			g2.setColor(new Color(bc.getRed(), bc.getGreen(), bc.getBlue(), 15));
+			g2.setStroke(new BasicStroke(10 - i));
+			g2.drawRoundRect(i / 2, i / 2, w - 1 - i, h - 1 - i, cr, cr);
 		}
 
-		graphics2D.setColor(buttonColor);
-		graphics2D.setStroke(new BasicStroke(3));
-		graphics2D.drawRoundRect(2, 2, width - 5, height - 5, cornerRadius, cornerRadius);
+		g2.setColor(bc);
+		g2.setStroke(new BasicStroke(3));
+		g2.drawRoundRect(2, 2, w - 5, h - 5, cr, cr);
 
-		FontMetrics fontMetrics = graphics2D.getFontMetrics();
-		int textX = (width - fontMetrics.stringWidth(getText())) / 2;
-		int textY = (height - fontMetrics.getHeight()) / 2 + fontMetrics.getAscent();
+		FontMetrics fm = g2.getFontMetrics();
+		int tx = (w - fm.stringWidth(getText())) / 2;
+		int ty = (h - fm.getHeight()) / 2 + fm.getAscent();
 
-		graphics2D.setColor(new Color(buttonColor.getRed(), buttonColor.getGreen(), buttonColor.getBlue(), 150));
-		graphics2D.drawString(getText(), textX + 1, textY + 1);
+		g2.setColor(new Color(bc.getRed(), bc.getGreen(), bc.getBlue(), 150));
+		g2.drawString(getText(), tx + 1, ty + 1);
 
-		graphics2D.setColor(Color.WHITE);
-		graphics2D.drawString(getText(), textX, textY);
+		g2.setColor(Color.WHITE);
+		g2.drawString(getText(), tx, ty);
 
-		graphics2D.dispose();
+		g2.dispose();
 	}
 }
