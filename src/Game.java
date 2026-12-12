@@ -2,20 +2,18 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
 import java.awt.geom.Line2D;
+import java.awt.image.BufferedImage;
 import java.util.*;
 
 public class Game extends JPanel implements ActionListener {
-	abstract class Obj {
-		double x, y;
-
-		abstract double getT(double rx, double ry, double dx, double dy);
-
-		abstract void draw(Graphics2D g);
-	}
-
 	public static Rectangle bb(Obj o) {
 		if (o instanceof Mirror) {
 			Mirror m = (Mirror) o;
+			int a1 = (int) Math.min(m.x1, m.x2) - 5, b1 = (int) Math.max(m.x1, m.x2) + 5;
+			int c1 = (int) Math.min(m.y1, m.y2) - 5, d1 = (int) Math.max(m.y1, m.y2) + 5;
+			return new Rectangle(a1, c1, b1 - a1, d1 - c1);
+		} else if (o instanceof OneWayMirror) {
+			OneWayMirror m = (OneWayMirror) o;
 			int a1 = (int) Math.min(m.x1, m.x2) - 5, b1 = (int) Math.max(m.x1, m.x2) + 5;
 			int c1 = (int) Math.min(m.y1, m.y2) - 5, d1 = (int) Math.max(m.y1, m.y2) + 5;
 			return new Rectangle(a1, c1, b1 - a1, d1 - c1);
@@ -28,6 +26,9 @@ public class Game extends JPanel implements ActionListener {
 		} else if (o instanceof Prism) {
 			Prism p = (Prism) o;
 			return new Rectangle((int) p.x - 20, (int) p.y - 20, 40, 40);
+		} else if (o instanceof Lens) {
+			Lens l = (Lens) o;
+			return new Rectangle((int) l.x - l.r, (int) l.y - l.r / 2, l.r * 2, l.r);
 		} else if (o instanceof Splitter) {
 			Splitter s = (Splitter) o;
 			int a1 = (int) Math.min(s.x1, s.x2) - 5, b1 = (int) Math.max(s.x1, s.x2) + 5;
@@ -40,392 +41,61 @@ public class Game extends JPanel implements ActionListener {
 		return new Rectangle((int) o.x - 10, (int) o.y - 10, 20, 20);
 	}
 
-	class Mirror extends Obj {
-		double ln, a, sa, x1, y1, x2, y2;
-		boolean fx, fr, rt;
-		double rs = 0;
-		Color hc = null;
+	public ArrayList<Obj> os = new ArrayList<>();
+	public ArrayList<Mirror> ms = new ArrayList<>();
+	public ArrayList<Receiver> rs = new ArrayList<>();
+	public ArrayList<Segment> pt = new ArrayList<>();
+	public ArrayList<Segment> mp = new ArrayList<>();
+	public ArrayList<Wall> ew = new ArrayList<>();
+	public ArrayList<Particle> parts = new ArrayList<>();
 
-		Mirror(double cx, double cy, double l, double aa, boolean f) {
-			x = cx;
-			y = cy;
-			ln = l;
-			a = aa;
-			sa = aa;
-			fx = f;
-			up();
-		}
-
-		void up() {
-			x1 = x - (ln / 2) * Math.cos(a);
-			y1 = y - (ln / 2) * Math.sin(a);
-			x2 = x + (ln / 2) * Math.cos(a);
-			y2 = y + (ln / 2) * Math.sin(a);
-		}
-
-		@Override
-		double getT(double rx, double ry, double dx, double dy) {
-			double sx = x2 - x1, sy = y2 - y1;
-			double dn = dx * sy - dy * sx;
-			if (Math.abs(dn) < 1e-3) {
-				double cr = (x1 - rx) * dy - (y1 - ry) * dx;
-				if (Math.abs(cr) > 0.5)
-					return -1;
-				double t1 = (x1 - rx) * dx + (y1 - ry) * dy;
-				double t2 = (x2 - rx) * dx + (y2 - ry) * dy;
-				double lo = Math.min(t1, t2), hi = Math.max(t1, t2);
-				if (hi < 0.01)
-					return -1;
-				return Math.max(lo, 0.01);
-			}
-			double t = ((x1 - rx) * sy - (y1 - ry) * sx) / dn;
-			double u = ((x1 - rx) * dy - (y1 - ry) * dx) / dn;
-			if (t > 0.01 && u >= -0.001 && u <= 1.001)
-				return t;
-			return -1;
-		}
-
-		@Override
-		void draw(Graphics2D g) {
-			if (fr)
-				g.setColor(new Color(255, 255, 100));
-			else if (rt) {
-				int p = (int) (Math.sin(System.currentTimeMillis() / 150.0) * 40 + 200);
-				p = Math.max(100, Math.min(255, p));
-				g.setColor(new Color(255, p, 255));
-			} else
-				g.setColor(fx ? new Color(255, 100, 100) : Color.CYAN);
-			g.setStroke(new BasicStroke(6, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-			g.draw(new Line2D.Double(x1, y1, x2, y2));
-			g.setColor(Color.WHITE);
-			int r = fx ? 6 : 8;
-			g.fillOval((int) x1 - r, (int) y1 - r, r * 2, r * 2);
-			g.fillOval((int) x2 - r, (int) y2 - r, r * 2, r * 2);
-			if (hc != null) {
-				g.setColor(hc);
-				g.fillOval((int) x - 7, (int) y - 7, 14, 14);
-				g.setColor(Color.WHITE);
-				g.setStroke(new BasicStroke(1.5f));
-				g.drawOval((int) x - 7, (int) y - 7, 14, 14);
-			}
-		}
-	}
-
-	class Wall extends Obj {
-		int w, h;
-		boolean ex, mv;
-		double bx, by;
-		boolean hz = true;
-		double am = 80, sp = 0.03, ph = 0;
-
-		Wall(int x, int y, int w, int h) {
-			this.x = x;
-			this.y = y;
-			this.bx = x;
-			this.by = y;
-			this.w = w;
-			this.h = h;
-		}
-
-		void up(double t) {
-			if (!mv)
-				return;
-			double of = Math.sin(t * sp + ph) * am;
-			if (hz) {
-				x = bx + of;
-				y = by;
-			} else {
-				x = bx;
-				y = by + of;
-			}
-		}
-
-		@Override
-		double getT(double rx, double ry, double dx, double dy) {
-			return tr(rx, ry, dx, dy, new Rectangle((int) x, (int) y, w, h));
-		}
-
-		@Override
-		void draw(Graphics2D g) {
-			if (ex)
-				g.setColor(new Color(120, 50, 20));
-			else if (mv)
-				g.setColor(new Color(60, 80, 120));
-			else
-				g.setColor(new Color(70, 70, 90));
-			g.fillRoundRect((int) x, (int) y, w, h, 10, 10);
-
-			if (ex) {
-				g.setColor(new Color(255, 180, 50, 220));
-				g.setStroke(new BasicStroke(3));
-				g.drawRoundRect((int) x, (int) y, w, h, 10, 10);
-				g.setColor(new Color(255, 220, 100, 180));
-				g.setStroke(new BasicStroke(2));
-				g.drawLine((int) x + 5, (int) y + h / 2, (int) x + w - 5, (int) y + h / 2);
-				for (int i = 0; i < 3; i++)
-					g.fillOval((int) x + 15 + i * 15 - 3, (int) y + h / 2 - 3, 6, 6);
-			} else if (mv) {
-				g.setColor(new Color(150, 200, 255, 220));
-				g.setStroke(new BasicStroke(2));
-				g.drawRoundRect((int) x, (int) y, w, h, 10, 10);
-				g.drawString(hz ? "↔" : "↕", (int) x + w / 2 - 10, (int) y + h / 2 + 8);
-			} else {
-				g.setColor(new Color(255, 80, 80, 200));
-				g.setStroke(new BasicStroke(3));
-				g.drawRoundRect((int) x, (int) y, w, h, 10, 10);
-				g.setColor(new Color(255, 80, 80, 80));
-				g.drawLine((int) x + 5, (int) y + 5, (int) x + w - 5, (int) y + h - 5);
-				g.drawLine((int) x + w - 5, (int) y + 5, (int) x + 5, (int) y + h - 5);
-			}
-		}
-	}
-
-	class Splitter extends Obj {
-		double ln, a, sa, x1, y1, x2, y2;
-		int k = 1;
-		double gl = 0;
-
-		Splitter(double cx, double cy, double l, double aa) {
-			x = cx;
-			y = cy;
-			ln = l;
-			a = aa;
-			sa = aa;
-			up();
-		}
-
-		void up() {
-			x1 = x - (ln / 2) * Math.cos(a);
-			y1 = y - (ln / 2) * Math.sin(a);
-			x2 = x + (ln / 2) * Math.cos(a);
-			y2 = y + (ln / 2) * Math.sin(a);
-		}
-
-		@Override
-		double getT(double rx, double ry, double dx, double dy) {
-			double sx = x2 - x1, sy = y2 - y1;
-			double dn = dx * sy - dy * sx;
-			if (Math.abs(dn) < 1e-3) {
-				double cr = (x1 - rx) * dy - (y1 - ry) * dx;
-				if (Math.abs(cr) > 0.5)
-					return -1;
-				double t1 = (x1 - rx) * dx + (y1 - ry) * dy;
-				double t2 = (x2 - rx) * dx + (y2 - ry) * dy;
-				double lo = Math.min(t1, t2), hi = Math.max(t1, t2);
-				if (hi < 0.01)
-					return -1;
-				return Math.max(lo, 0.01);
-			}
-			double t = ((x1 - rx) * sy - (y1 - ry) * sx) / dn;
-			double u = ((x1 - rx) * dy - (y1 - ry) * dx) / dn;
-			if (t > 0.01 && u >= -0.001 && u <= 1.001)
-				return t;
-			return -1;
-		}
-
-		@Override
-		void draw(Graphics2D g) {
-			if (gl > 0) {
-				g.setColor(new Color(255, 0, 255, (int) (gl * 100)));
-				g.fillOval((int) x - 30, (int) y - 30, 60, 60);
-			}
-			g.setColor(Color.MAGENTA);
-			g.setStroke(new BasicStroke(6, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-			g.draw(new Line2D.Double(x1, y1, x2, y2));
-			g.setColor(new Color(255, 0, 255, 80));
-			g.fillOval((int) x - 18, (int) y - 18, 36, 36);
-			g.setColor(Color.WHITE);
-			g.setStroke(new BasicStroke(2));
-			g.drawOval((int) x - 18, (int) y - 18, 36, 36);
-			g.setFont(new Font("Arial", Font.BOLD, 14));
-			g.setColor(Color.WHITE);
-			g.drawString(k == 0 ? "1" : "2", (int) x - 5, (int) y + 6);
-		}
-	}
-
-	class Mixer extends Obj {
-		int r = 24;
-		double gl = 0;
-		Color c;
-
-		Mixer(double cx, double cy) {
-			x = cx;
-			y = cy;
-			Color[] cs = { new Color(255, 100, 255), new Color(100, 255, 100), new Color(100, 100, 255),
-					new Color(255, 255, 100), new Color(100, 255, 255) };
-			c = cs[(int) (Math.random() * cs.length)];
-		}
-
-		@Override
-		double getT(double rx, double ry, double dx, double dy) {
-			return gc(rx, ry, dx, dy, x, y, r);
-		}
-
-		@Override
-		void draw(Graphics2D g) {
-			if (gl > 0) {
-				g.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), (int) (gl * 100)));
-				g.fillOval((int) (x - r - 15), (int) (y - r - 15), (r + 15) * 2, (r + 15) * 2);
-			}
-			g.setColor(new Color(30, 30, 45));
-			g.fillOval((int) (x - r), (int) (y - r), r * 2, r * 2);
-			g.setColor(c);
-			g.setStroke(new BasicStroke(4));
-			g.drawOval((int) (x - r), (int) (y - r), r * 2, r * 2);
-			g.setColor(Color.WHITE);
-			g.setStroke(new BasicStroke(2));
-			g.drawLine((int) x - 10, (int) y, (int) x + 10, (int) y);
-			g.drawLine((int) x, (int) y - 10, (int) x, (int) y + 10);
-			g.fillOval((int) x - 4, (int) y - 4, 8, 8);
-		}
-	}
-
-	class Prism extends Obj {
-		int r = 20;
-
-		Prism(double cx, double cy) {
-			x = cx;
-			y = cy;
-		}
-
-		@Override
-		double getT(double rx, double ry, double dx, double dy) {
-			return gc(rx, ry, dx, dy, x, y, r);
-		}
-
-		@Override
-		void draw(Graphics2D g) {
-			int[] px = { (int) x, (int) (x - r), (int) (x + r) };
-			int[] py = { (int) (y - r), (int) (y + r), (int) (y + r) };
-			g.setColor(new Color(200, 200, 255, 200));
-			g.fillPolygon(px, py, 3);
-			g.setColor(Color.WHITE);
-			g.setStroke(new BasicStroke(2));
-			g.drawPolygon(px, py, 3);
-			g.fillOval((int) x - 4, (int) y - 4, 8, 8);
-		}
-	}
-
-	class Diamond extends Obj {
-		int r = 25;
-		double gl = 0;
-
-		Diamond(double cx, double cy) {
-			x = cx;
-			y = cy;
-		}
-
-		@Override
-		double getT(double rx, double ry, double dx, double dy) {
-			return gc(rx, ry, dx, dy, x, y, r);
-		}
-
-		@Override
-		void draw(Graphics2D g) {
-			if (gl > 0) {
-				g.setColor(new Color(100, 255, 200, (int) (gl * 150)));
-				g.fillOval((int) x - 45, (int) y - 45, 90, 90);
-			}
-			int[] px = { (int) x, (int) (x + r), (int) x, (int) (x - r) };
-			int[] py = { (int) (y - r), (int) y, (int) (y + r), (int) y };
-			g.setColor(new Color(100, 255, 200, 220));
-			g.fillPolygon(px, py, 4);
-			g.setColor(Color.WHITE);
-			g.setStroke(new BasicStroke(2));
-			g.drawPolygon(px, py, 4);
-			g.setColor(new Color(255, 255, 255, 120));
-			g.drawLine((int) x, (int) (y - r + 6), (int) x, (int) (y + r - 6));
-			g.drawLine((int) (x - r + 6), (int) y, (int) (x + r - 6), (int) y);
-			g.setColor(Color.WHITE);
-			g.fillOval((int) x - 4, (int) y - 4, 8, 8);
-		}
-	}
-
-	class Receiver {
-		double x, y;
-		int w = 60, h = 60;
-		Color c;
-		boolean hit = false;
-
-		Receiver(double x, double y, Color c) {
-			this.x = x;
-			this.y = y;
-			this.c = c;
-		}
-
-		void draw(Graphics2D g) {
-			int cx = (int) x + w / 2, cy = (int) y + h / 2;
-			g.setColor(new Color(30, 30, 40));
-			g.fillRoundRect((int) x, (int) y, w, h, 10, 10);
-			g.setColor(c);
-			g.setStroke(new BasicStroke(3));
-			g.drawOval(cx - 20, cy - 20, 40, 40);
-			g.setColor(hit ? Color.WHITE : new Color(50, 50, 70));
-			g.fillOval(cx - 10, cy - 10, 20, 20);
-		}
-	}
-
-	class Ray {
-		double x, y, dx, dy;
-		Color c;
-		int wr;
-		boolean wn, mn;
-
-		Ray(double x, double y, double dx, double dy, Color c, int wr, boolean wn, boolean mn) {
-			this.x = x;
-			this.y = y;
-			double l = Math.hypot(dx, dy);
-			if (l == 0)
-				l = 1;
-			this.dx = dx / l;
-			this.dy = dy / l;
-			this.c = c;
-			this.wr = wr;
-			this.wn = wn;
-			this.mn = mn;
-		}
-	}
-
-	class Segment {
-		Line2D.Double l;
-		Color c;
-		boolean mn;
-
-		Segment(Line2D.Double l, Color c, boolean mn) {
-			this.l = l;
-			this.c = c;
-			this.mn = mn;
-		}
-	}
-
-	ArrayList<Obj> os = new ArrayList<>();
-	ArrayList<Mirror> ms = new ArrayList<>();
-	ArrayList<Receiver> rs = new ArrayList<>();
-	ArrayList<Segment> pt = new ArrayList<>();
-	ArrayList<Segment> mp = new ArrayList<>();
-	ArrayList<Wall> ew = new ArrayList<>();
-
-	boolean hr = false, hs = false;
-	int sx = 100, sy = 500;
-	boolean d = false, sh = false, wn = false, ov = false;
-	int l, lv = 3, tm = 90;
-	int tn = 0;
-	double at = 0;
-	javax.swing.Timer st, an;
+	public boolean hr = false, hs = false;
+	public int sx = 100, sy = 500;
+	public boolean d = false, sh = false, wn = false, ov = false;
+	public int l, lv = 3, tm = 90;
+	public int tn = 0;
+	public double at = 0;
+	public javax.swing.Timer st, an;
 
 	Obj ao = null;
 	double da, dx2, dy2;
 	int cs = 0;
 	double sd = 0, wa = 0;
-	float fd = 0f;
+	float fd = 0f, flash = 0f;
 	int sk = 0;
 	int mx = -1, my = -1;
+
+	int[][] stars = new int[60][3];
+	double pulseTime = 0;
+	float dashPhase = 0;
 
 	public Game(int ll) {
 		l = ll;
 		GameProgress.load();
-		setBackground(new Color(15, 15, 25));
+		setBackground(new Color(10, 12, 20));
 		setFocusable(true);
+
+		Random rand = new Random();
+		for (int i = 0; i < stars.length; i++) {
+			stars[i][0] = rand.nextInt(800);
+			stars[i][1] = rand.nextInt(600);
+			stars[i][2] = 1 + rand.nextInt(3);
+		}
+
+		try {
+			BufferedImage cursorImg = new BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB);
+			Graphics2D cg = cursorImg.createGraphics();
+			cg.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+			cg.setColor(new Color(42, 255, 255, 200));
+			cg.setStroke(new BasicStroke(2));
+			cg.drawLine(16, 4, 16, 28);
+			cg.drawLine(4, 16, 28, 16);
+			cg.drawOval(10, 10, 12, 12);
+			cg.dispose();
+			setCursor(Toolkit.getDefaultToolkit().createCustomCursor(cursorImg, new Point(16, 16), "cross"));
+		} catch (Exception ignored) {
+		}
+
 		ld();
 
 		addMouseListener(new MouseAdapter() {
@@ -515,7 +185,8 @@ public class Game extends JPanel implements ActionListener {
 						m.up();
 					} else {
 						da = aa;
-						rst();
+						cl();
+						repaint();
 					}
 				} else if (ao instanceof Splitter) {
 					Splitter s = (Splitter) ao;
@@ -527,7 +198,8 @@ public class Game extends JPanel implements ActionListener {
 						s.up();
 					} else {
 						da = aa;
-						rst();
+						cl();
+						repaint();
 					}
 				}
 			}
@@ -579,9 +251,15 @@ public class Game extends JPanel implements ActionListener {
 				if (e.getKeyCode() == KeyEvent.VK_SPACE && !wn && !sh && !d) {
 					cl();
 					sh = true;
-					lv--;
 					if (hr) {
+						for (Receiver r : rs)
+							if (r.hit)
+								addParts(r.x + r.w / 2, r.y + r.h / 2, r.c, 50);
+						for (Segment s : pt)
+							if (s.mn)
+								addParts(s.l.x2, s.l.y2, s.c, 20);
 						wn = true;
+						flash = 1.0f;
 						st.stop();
 						if (GameProgress.lv < l + 2) {
 							GameProgress.lv = l + 2;
@@ -589,13 +267,17 @@ public class Game extends JPanel implements ActionListener {
 						}
 						Sound.play("boom");
 					} else {
+						lv--; // Жизнь отнимается ТОЛЬКО при промахе
 						if (!ew.isEmpty()) {
-							for (Wall w : ew)
+							for (Wall w : ew) {
+								addParts(w.x + w.w / 2, w.y + w.h / 2, Color.ORANGE, 30);
 								os.remove(w);
+							}
 							ew.clear();
 							Sound.play("boom");
 						} else
 							Sound.play("laser");
+
 						if (lv <= 0) {
 							ov = true;
 							sk = 30;
@@ -640,9 +322,11 @@ public class Game extends JPanel implements ActionListener {
 		ms.clear();
 		rs.clear();
 		ew.clear();
+		parts.clear();
 		tn = 0;
 		fd = 0f;
 		at = 0;
+		flash = 0f;
 		if (l == 0) {
 			sx = 100;
 			sy = 500;
@@ -665,6 +349,13 @@ public class Game extends JPanel implements ActionListener {
 		os.add(m);
 	}
 
+	void addParts(double x, double y, Color c, int count) {
+		if (parts.size() > 400)
+			return;
+		for (int i = 0; i < count; i++)
+			parts.add(new Particle(x, y, c));
+	}
+
 	boolean cc(Obj o) {
 		Rectangle r = bb(o);
 		if (r.x < 0 || r.x + r.width > getWidth() || r.y < 0 || r.y + r.height > getHeight())
@@ -684,7 +375,7 @@ public class Game extends JPanel implements ActionListener {
 		return false;
 	}
 
-	void cl() {
+	public void cl() {
 		pt.clear();
 		mp.clear();
 		ew.clear();
@@ -692,6 +383,7 @@ public class Game extends JPanel implements ActionListener {
 		hs = false;
 		for (Receiver r : rs)
 			r.hit = false;
+
 		Queue<Ray> q = new LinkedList<>();
 		Color sc = (l == 3) ? Color.WHITE : Color.RED;
 		q.add(new Ray(sx, sy, 1, 0, sc, 0, true, true));
@@ -775,7 +467,10 @@ public class Game extends JPanel implements ActionListener {
 				continue;
 			}
 			double hx = r.x + r.dx * mt, hy = r.y + r.dy * mt;
+
 			if (hR != null) {
+				if (!hR.hit)
+					hR.hitAnim = 1.0;
 				hR.hit = true;
 				pt.add(new Segment(new Line2D.Double(r.x, r.y, hx, hy), r.c, r.mn));
 			} else if (hS) {
@@ -798,18 +493,42 @@ public class Game extends JPanel implements ActionListener {
 					q.add(new Ray(hx, hy, Math.cos(aa + 0.4), Math.sin(aa + 0.4), Color.BLUE, r.wr, true, r.mn));
 				} else
 					q.add(new Ray(hx + r.dx * 2, hy + r.dy * 2, r.dx, r.dy, r.c, r.wr, r.wn, r.mn));
+			} else if (ht instanceof Lens) {
+				Lens ln = (Lens) ht;
+				pt.add(new Segment(new Line2D.Double(r.x, r.y, hx, hy), r.c, r.mn));
+				double nx = (hx - ln.x) / ln.r, ny = (hy - ln.y) / ln.r;
+				double ndx = r.dx - nx * 0.5, ndy = r.dy - ny * 0.5;
+				double len = Math.hypot(ndx, ndy);
+				if (len == 0)
+					len = 1;
+				q.add(new Ray(hx + (ndx / len) * 2, hy + (ndy / len) * 2, ndx / len, ndy / len, r.c, r.wr, r.wn, r.mn));
 			} else if (ht instanceof Diamond) {
 				Diamond dd = (Diamond) ht;
 				dd.gl = 1.0;
 				pt.add(new Segment(new Line2D.Double(r.x, r.y, dd.x, dd.y), r.c, r.mn));
 				double px1 = -r.dy, py1 = r.dx, px2 = r.dy, py2 = -r.dx;
-				double of = dd.r + 2;
+				double of = dd.r + 5;
 				double ox1 = dd.x + px1 * of, oy1 = dd.y + py1 * of;
 				double ox2 = dd.x + px2 * of, oy2 = dd.y + py2 * of;
 				pt.add(new Segment(new Line2D.Double(dd.x, dd.y, ox1, oy1), r.c, r.mn));
 				pt.add(new Segment(new Line2D.Double(dd.x, dd.y, ox2, oy2), r.c, r.mn));
 				q.add(new Ray(ox1, oy1, px1, py1, r.c, r.wr, r.wn, r.mn));
 				q.add(new Ray(ox2, oy2, px2, py2, r.c, r.wr, r.wn, r.mn));
+			} else if (ht instanceof OneWayMirror) {
+				OneWayMirror ow = (OneWayMirror) ht;
+				pt.add(new Segment(new Line2D.Double(r.x, r.y, hx, hy), r.c, r.mn));
+				double nx = -Math.sin(ow.a), ny = Math.cos(ow.a);
+				if (r.dx * nx + r.dy * ny < 0) {
+					double dt = r.dx * (ow.x2 - ow.x1) + r.dy * (ow.y2 - ow.y1);
+					double mg = Math.hypot(ow.x2 - ow.x1, ow.y2 - ow.y1);
+					double ddx = ow.x2 - ow.x1, ddy = ow.y2 - ow.y1;
+					double l2 = ddx * ddx + ddy * ddy;
+					double px = (dt / l2) * ddx, py = (dt / l2) * ddy;
+					double ndx = 2 * px - r.dx, ndy = 2 * py - r.dy;
+					q.add(new Ray(hx + ndx * 2.0, hy + ndy * 2.0, ndx, ndy, r.c, r.wr, r.wn, r.mn));
+				} else {
+					q.add(new Ray(hx + r.dx * 2, hy + r.dy * 2, r.dx, r.dy, r.c, r.wr, r.wn, r.mn));
+				}
 			} else if (ht instanceof Mirror) {
 				pt.add(new Segment(new Line2D.Double(r.x, r.y, hx, hy), r.c, r.mn));
 				Mirror m = (Mirror) ht;
@@ -862,73 +581,104 @@ public class Game extends JPanel implements ActionListener {
 		sh = false;
 		wn = false;
 		wa = 0;
+		flash = 0;
+		parts.clear();
 		cl();
 		repaint();
 	}
 
-	double gc(double rx, double ry, double dx, double dy, double cx, double cy, double r) {
-		double ox = rx - cx, oy = ry - cy;
-		double b = 2 * (dx * ox + dy * oy);
-		double c = ox * ox + oy * oy - r * r;
-		double dd = b * b - 4 * c;
-		if (dd < 0)
-			return -1;
-		double t1 = (-b - Math.sqrt(dd)) / 2, t2 = (-b + Math.sqrt(dd)) / 2;
-		if (t1 > 0.01)
-			return t1;
-		if (t2 > 0.01)
-			return t2;
-		return -1;
-	}
-
 	@Override
 	public void actionPerformed(ActionEvent e) {
-		boolean rp = false;
 		at += 0.016;
+
+		pulseTime += 0.05;
+		dashPhase += 2f;
+		if (dashPhase >= 30f)
+			dashPhase = 0;
+
+		Random rand = new Random();
+		for (int i = 0; i < stars.length; i++) {
+			stars[i][0] -= stars[i][2];
+			if (stars[i][0] < 0) {
+				stars[i][0] = 800;
+				stars[i][1] = rand.nextInt(600);
+			}
+		}
+
+		for (Receiver r : rs) {
+			if (r.hitAnim > 0) {
+				r.hitAnim -= 0.04;
+			}
+		}
+
 		if (fd < 1.0f) {
 			fd = Math.min(1.0f, fd + 0.05f);
-			rp = true;
 		}
+
+		for (int i = parts.size() - 1; i >= 0; i--) {
+			Particle p = parts.get(i);
+			p.update();
+			if (p.life <= 0)
+				parts.remove(i);
+		}
+
+		if (flash > 0) {
+			flash -= 0.05f;
+			if (flash < 0)
+				flash = 0;
+		}
+
+		if (wn || ov) {
+			if (wn && wa < 1.0) {
+				wa += 0.03;
+			}
+			repaint();
+			return;
+		}
+
 		if (sk > 0) {
 			sk--;
-			rp = true;
 		}
-		for (Obj o : os)
+
+		boolean logicChanged = false;
+
+		for (Obj o : os) {
 			if (o instanceof Wall && ((Wall) o).mv) {
 				((Wall) o).up(at);
-				rp = true;
+				logicChanged = true;
 			}
+		}
 		if (!sh && !d) {
-			for (Obj o : os)
+			for (Obj o : os) {
 				if (o instanceof Mirror && ((Mirror) o).rt) {
 					((Mirror) o).a += ((Mirror) o).rs;
 					((Mirror) o).up();
-					rp = true;
+					logicChanged = true;
 				}
+			}
 		}
 		for (Obj o : os) {
 			if (o instanceof Mixer) {
 				Mixer m = (Mixer) o;
 				if (m.gl > 0) {
 					m.gl -= 0.05;
-					rp = true;
 				}
 			} else if (o instanceof Splitter) {
 				Splitter s = (Splitter) o;
 				if (s.gl > 0) {
 					s.gl -= 0.05;
-					rp = true;
 				}
 			} else if (o instanceof Diamond) {
 				Diamond dd = (Diamond) o;
 				if (dd.gl > 0) {
 					dd.gl -= 0.05;
-					rp = true;
 				}
 			}
 		}
-		if (rp)
+
+		if (logicChanged)
 			cl();
+
 		if (d && !mp.isEmpty()) {
 			double spd = 10.0, dd = spd;
 			while (dd > 0 && cs < mp.size()) {
@@ -950,14 +700,9 @@ public class Game extends JPanel implements ActionListener {
 				dy2 = ln.y1 + (ln.y2 - ln.y1) * p;
 			} else
 				d = false;
-			rp = true;
 		}
-		if (wn && wa < 1.0) {
-			wa += 0.03;
-			rp = true;
-		}
-		if (rp)
-			repaint();
+
+		repaint();
 	}
 
 	@Override
@@ -968,43 +713,39 @@ public class Game extends JPanel implements ActionListener {
 		if (sk > 0)
 			g2.translate((int) (Math.random() * 8 - 4), (int) (Math.random() * 8 - 4));
 		g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, fd));
-		g2.setColor(new Color(15, 15, 25));
+
+		g2.setColor(new Color(10, 12, 20));
 		g2.fillRect(-10, -10, getWidth() + 20, getHeight() + 20);
+
+		for (int i = 0; i < stars.length; i++) {
+			int alpha = 30 + stars[i][2] * 20;
+			g2.setColor(new Color(255, 255, 255, alpha));
+			g2.fillOval(stars[i][0], stars[i][1], stars[i][2], stars[i][2]);
+		}
+
 		for (Receiver r : rs)
 			r.draw(g2);
-		for (Obj o : os) {
+
+		for (Obj o : os)
 			o.draw(g2);
-			if (!wn && !ov && (o instanceof Mirror || o instanceof Splitter)) {
-				if (o instanceof Mirror && (((Mirror) o).fx || ((Mirror) o).rt))
-					continue;
-				boolean hv = false;
-				if (o instanceof Mirror) {
-					Mirror m = (Mirror) o;
-					hv = Math.hypot(mx - m.x, my - m.y) < 25 || Math.hypot(mx - m.x1, my - m.y1) < 30
-							|| Math.hypot(mx - m.x2, my - m.y2) < 30;
-				} else {
-					Splitter s = (Splitter) o;
-					hv = Math.hypot(mx - s.x, my - s.y) < 25 || Math.hypot(mx - s.x1, my - s.y1) < 30
-							|| Math.hypot(mx - s.x2, my - s.y2) < 30;
-				}
-				if (hv) {
-					g2.setColor(new Color(255, 255, 255, 200));
-					g2.setStroke(new BasicStroke(2));
-					if (o instanceof Mirror) {
-						Mirror m = (Mirror) o;
-						g2.draw(new Line2D.Double(m.x1, m.y1, m.x2, m.y2));
-					} else {
-						Splitter s = (Splitter) o;
-						g2.draw(new Line2D.Double(s.x1, s.y1, s.x2, s.y2));
-					}
-				}
-			}
-		}
+
+		// КРАСИВЫЙ ИСТОЧНИК СВЕТА
+		g2.setColor(new Color(30, 30, 45));
+		g2.fillOval(sx - 22, sy - 22, 44, 44);
+		g2.setColor(new Color(255, 255, 0, 100));
+		g2.fillOval(sx - 16, sy - 16, 32, 32);
 		g2.setColor(Color.YELLOW);
 		g2.fillOval(sx - 10, sy - 10, 20, 20);
 		g2.setColor(Color.WHITE);
+		g2.fillOval(sx - 5, sy - 5, 10, 10);
+
+		// ПУЛЬСАЦИЯ ИСТОЧНИКА
+		double pSize = (Math.sin(pulseTime) + 1) / 2;
+		int ringR = 15 + (int) (pSize * 30);
+		g2.setColor(new Color(255, 255, 0, (int) (100 * (1 - pSize))));
 		g2.setStroke(new BasicStroke(2));
-		g2.drawOval(sx - 12, sy - 12, 24, 24);
+		g2.drawOval(sx - ringR, sy - ringR, ringR * 2, ringR * 2);
+
 		if (d && !mp.isEmpty()) {
 			for (Segment s : pt) {
 				if (s.mn) {
@@ -1026,11 +767,14 @@ public class Game extends JPanel implements ActionListener {
 			for (Segment s : pt) {
 				if (wn) {
 					if (s.mn) {
-						g2.setColor(new Color(42, 255, 42, 100));
-						g2.setStroke(new BasicStroke(14, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+						g2.setColor(new Color(42, 255, 42, 50));
+						g2.setStroke(new BasicStroke(20, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
 						g2.draw(s.l);
-						g2.setColor(s.c);
-						g2.setStroke(new BasicStroke(6));
+						g2.setColor(new Color(42, 255, 42, 150));
+						g2.setStroke(new BasicStroke(10));
+						g2.draw(s.l);
+						g2.setColor(Color.WHITE);
+						g2.setStroke(new BasicStroke(4));
 						g2.draw(s.l);
 					} else {
 						g2.setColor(new Color(255, 0, 0, 60));
@@ -1040,11 +784,22 @@ public class Game extends JPanel implements ActionListener {
 					}
 				} else {
 					if (s.mn) {
-						g2.setColor(s.c);
-						g2.setStroke(new BasicStroke(6));
+						// ОБЪЕМНЫЙ ЛАЗЕР
+						g2.setColor(new Color(s.c.getRed(), s.c.getGreen(), s.c.getBlue(), 40));
+						g2.setStroke(new BasicStroke(24, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
 						g2.draw(s.l);
+
+						g2.setColor(new Color(s.c.getRed(), s.c.getGreen(), s.c.getBlue(), 150));
+						g2.setStroke(new BasicStroke(12, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+						g2.draw(s.l);
+
 						g2.setColor(Color.WHITE);
-						g2.setStroke(new BasicStroke(2));
+						g2.setStroke(new BasicStroke(5, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+						g2.draw(s.l);
+
+						g2.setColor(Color.WHITE);
+						g2.setStroke(new BasicStroke(2, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10,
+								new float[] { 10, 15 }, dashPhase));
 						g2.draw(s.l);
 					} else {
 						g2.setColor(new Color(s.c.getRed(), s.c.getGreen(), s.c.getBlue(), 60));
@@ -1055,7 +810,26 @@ public class Game extends JPanel implements ActionListener {
 				}
 			}
 		}
+
+		for (Particle p : parts) {
+			int alpha = (int) (p.life / p.maxLife * 255);
+			if (alpha < 0)
+				alpha = 0;
+			g2.setColor(new Color(p.c.getRed(), p.c.getGreen(), p.c.getBlue(), alpha / 3));
+			g2.fillOval((int) p.x - 8, (int) p.y - 8, 16, 16);
+			g2.setColor(new Color(p.c.getRed(), p.c.getGreen(), p.c.getBlue(), alpha));
+			g2.fillOval((int) p.x - 3, (int) p.y - 3, 6, 6);
+		}
+
 		g2.dispose();
+
+		if (flash > 0) {
+			Graphics2D fg = (Graphics2D) g.create();
+			fg.setColor(new Color(255, 255, 255, (int) (flash * 255)));
+			fg.fillRect(0, 0, getWidth(), getHeight());
+			fg.dispose();
+		}
+
 		Graphics2D u = (Graphics2D) g.create();
 		u.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 		du(u);
@@ -1063,22 +837,109 @@ public class Game extends JPanel implements ActionListener {
 	}
 
 	void du(Graphics2D g) {
-		g.setFont(new Font("Arial", Font.BOLD, 16));
-		g.setColor(Color.WHITE);
-		g.drawString("Ходов: " + tn, 20, 120);
+		int panelW = 260, panelH = 50;
+		g.setColor(new Color(15, 15, 25, 200));
+		g.fillRoundRect(15, 15, panelW, panelH, 20, 20);
+		g.setColor(new Color(255, 255, 255, 30));
+		g.setStroke(new BasicStroke(2));
+		g.drawRoundRect(15, 15, panelW, panelH, 20, 20);
+
 		for (int i = 0; i < 3; i++) {
+			int cx = 35 + i * 30;
+			int cy = 35;
+			int s = 7;
+
 			if (i < lv) {
-				g.setColor(Color.GREEN);
-				g.fillRoundRect(20 + i * 30, 20, 20, 20, 5, 5);
+				g.setColor(new Color(255, 50, 50, 80));
+				g.fillOval(cx - s * 2, cy - s, s * 4, s * 4);
+				g.setColor(new Color(255, 60, 60));
 			} else {
 				g.setColor(Color.DARK_GRAY);
-				g.drawRoundRect(20 + i * 30, 20, 20, 20, 5, 5);
+			}
+
+			g.fillOval(cx - s * 2, cy - s, s * 2, s * 2);
+			g.fillOval(cx, cy - s, s * 2, s * 2);
+			int[] px = { cx - s * 2, cx + s * 2, cx };
+			int[] py = { cy, cy, cy + s * 2 };
+			g.fillPolygon(px, py, 3);
+
+			if (i >= lv) {
+				g.setColor(Color.BLACK);
+				g.setStroke(new BasicStroke(2));
+				int[] crackX = { cx, cx - 3, cx + 2, cx };
+				int[] crackY = { cy - s, cy, cy + s, cy + s * 2 };
+				g.drawPolyline(crackX, crackY, 4);
 			}
 		}
+
+		g.setColor(Color.WHITE);
+		g.setFont(new Font("Arial", Font.BOLD, 16));
+		g.drawString("Ходов: " + tn, 140, 46);
+
 		if (l > 0) {
+			int timerX = panelW + 30;
+			g.setColor(new Color(15, 15, 25, 200));
+			g.fillRoundRect(timerX, 15, 120, 50, 20, 20);
+			g.setColor(new Color(255, 255, 255, 30));
+			g.setStroke(new BasicStroke(2));
+			g.drawRoundRect(timerX, 15, 120, 50, 20, 20);
+
+			int clkCx = timerX + 30;
+			int clkCy = 40;
+			int rad = 14;
+
+			g.setColor(new Color(10, 10, 15));
+			g.fillOval(clkCx - rad, clkCy - rad, rad * 2, rad * 2);
+
 			g.setColor(tm < 15 ? Color.RED : Color.CYAN);
-			g.drawString("Время: " + tm + "с", 140, 37);
+			g.setStroke(new BasicStroke(2));
+			g.drawOval(clkCx - rad, clkCy - rad, rad * 2, rad * 2);
+
+			for (int k = 0; k < 12; k++) {
+				double ang = Math.toRadians(k * 30 - 90);
+				int x1 = clkCx + (int) (Math.cos(ang) * (rad - 3));
+				int y1 = clkCy + (int) (Math.sin(ang) * (rad - 3));
+				int x2 = clkCx + (int) (Math.cos(ang) * rad);
+				int y2 = clkCy + (int) (Math.sin(ang) * rad);
+				g.drawLine(x1, y1, x2, y2);
+			}
+
+			double secAngle = Math.toRadians((tm % 60) * 6 - 90);
+			int hx = clkCx + (int) (Math.cos(secAngle) * (rad - 4));
+			int hy = clkCy + (int) (Math.sin(secAngle) * (rad - 4));
+			g.setColor(tm < 15 ? Color.RED : Color.WHITE);
+			g.setStroke(new BasicStroke(2));
+			g.drawLine(clkCx, clkCy, hx, hy);
+			g.fillOval(clkCx - 2, clkCy - 2, 4, 4);
+
+			g.setColor(tm < 15 ? Color.RED : Color.CYAN);
+			g.setFont(new Font("Arial", Font.BOLD, 16));
+			g.drawString(tm + "с", timerX + 55, 46);
 		}
+
+		if (l == 3 && !ov && !wn) {
+			int cx = getWidth() - 160, cy = 15;
+			g.setColor(new Color(15, 15, 25, 200));
+			g.fillRoundRect(cx, cy, 145, 50, 20, 20);
+			g.setColor(Color.WHITE);
+			g.setFont(new Font("Arial", Font.BOLD, 12));
+			g.drawString("ЦЕЛИ:", cx + 10, cy + 20);
+
+			Color[] cols = { Color.RED, Color.GREEN, Color.BLUE };
+			String[] names = { "R", "G", "B" };
+			for (int i = 0; i < 3; i++) {
+				boolean hit = false;
+				for (Receiver r : rs)
+					if (r.c.getRGB() == cols[i].getRGB() && r.hit)
+						hit = true;
+
+				g.setColor(hit ? cols[i] : new Color(cols[i].getRed(), cols[i].getGreen(), cols[i].getBlue(), 50));
+				g.fillRoundRect(cx + 50 + i * 30, cy + 10, 25, 25, 8, 8);
+				g.setColor(Color.WHITE);
+				g.drawString(names[i], cx + 59 + i * 30, cy + 27);
+			}
+		}
+
 		if (ov || wn) {
 			int w = (int) (600 * Math.min(1.0, wa * 2)), h = (int) (180 * Math.min(1.0, wa * 2));
 			int x = (getWidth() - w) / 2, y = (getHeight() - h) / 2;
@@ -1087,49 +948,28 @@ public class Game extends JPanel implements ActionListener {
 			g.setColor(ov ? Color.RED : Color.GREEN);
 			g.setFont(new Font("Verdana", Font.BOLD, 36));
 			String t = ov ? "ИГРА ОКОНЧЕНА" : "УРОВЕНЬ ПРОЙДЕН!";
-			int tx = (getWidth() - g.getFontMetrics().stringWidth(t)) / 2;
+			int tx = x + (w - g.getFontMetrics().stringWidth(t)) / 2;
 			g.drawString(t, tx, y + 70);
+
 			g.setColor(Color.WHITE);
 			g.setFont(new Font("Arial", Font.BOLD, 18));
 			if (wn) {
 				t = "Потрачено ходов: " + tn;
-				tx = (getWidth() - g.getFontMetrics().stringWidth(t)) / 2;
+				tx = x + (w - g.getFontMetrics().stringWidth(t)) / 2;
 				g.drawString(t, tx, y + 110);
 				t = "ПРОБЕЛ - Далее";
 			} else
 				t = "R - Заново | ПРОБЕЛ - В меню";
-			tx = (getWidth() - g.getFontMetrics().stringWidth(t)) / 2;
+			tx = x + (w - g.getFontMetrics().stringWidth(t)) / 2;
 			g.drawString(t, tx, y + 150);
 		} else {
-			g.setColor(Color.WHITE);
-			if (!d && !sh) {
-				g.drawString("D: Дротик", 20, 70);
-				g.drawString("ПРОБЕЛ: Лазер", 20, 95);
-				if (l > 0) {
-					g.setColor(Color.GRAY);
-					g.drawString("H: Решение", 20, 145);
-				}
-				if (l == 3) {
-					g.setColor(Color.PINK);
-					g.drawString("Призма: белый → RGB", 20, 170);
-					g.setColor(Color.ORANGE);
-					g.drawString("Хрупкое зеркало ломается при повороте", 20, 195);
-					g.setColor(Color.CYAN);
-					g.drawString("Вращающееся: ловите момент", 20, 220);
-				}
-				if (l == 4) {
-					g.setColor(new Color(100, 255, 200));
-					g.drawString("Алмаз: луч расщепляется на 2", 20, 170);
-					g.setColor(new Color(150, 200, 255));
-					g.drawString("Движущаяся стена: ждите, когда отъедет", 20, 195);
-					g.setColor(new Color(255, 180, 50));
-					g.drawString("Взрывная стена: 1 выстрел её уничтожает", 20, 220);
-				}
-			}
+			g.setColor(new Color(255, 255, 255, 80));
+			g.setFont(new Font("Arial", Font.PLAIN, 12));
+			g.drawString("ПРОБЕЛ - Выстрел  |  H - Сброс  |  D - Дротик", getWidth() / 2 - 150, getHeight() - 15);
 		}
 	}
 
-	double tr(double rx, double ry, double dx, double dy, Rectangle r) {
+	public static double tr(double rx, double ry, double dx, double dy, Rectangle r) {
 		double tmn = 0.01, tmx = Double.MAX_VALUE;
 		if (Math.abs(dx) > 1e-8) {
 			double t1 = (r.x - rx) / dx, t2 = (r.x + r.width - rx) / dx;
@@ -1146,5 +986,20 @@ public class Game extends JPanel implements ActionListener {
 		if (tmn > tmx || tmx < 0.01)
 			return -1;
 		return tmn;
+	}
+
+	public static double gc(double rx, double ry, double dx, double dy, double cx, double cy, double r) {
+		double ox = rx - cx, oy = ry - cy;
+		double b = 2 * (dx * ox + dy * oy);
+		double c = ox * ox + oy * oy - r * r;
+		double dd = b * b - 4 * c;
+		if (dd < 0)
+			return -1;
+		double t1 = (-b - Math.sqrt(dd)) / 2, t2 = (-b + Math.sqrt(dd)) / 2;
+		if (t1 > 0.01)
+			return t1;
+		if (t2 > 0.01)
+			return t2;
+		return -1;
 	}
 }
